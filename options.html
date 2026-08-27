@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YouBili Obsidian Clipper 设置</title>
+    <link rel="stylesheet" href="./options.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>YouBili Obsidian Clipper</h1>
+      <p class="hint">支持 B 站与 YouTube 视频页抓取字幕（含时间轴字幕与无时间戳全文两种视图）。</p>
+
+      <section class="quick-start">
+        <div class="quick-start-head">
+          <h2>配置指引</h2>
+          <p class="quick-links">
+            <a
+              href="https://www.bilibili.com/video/BV15qQwB4EZ9/?spm_id_from=333.1387.homepage.video_card.click&vd_source=040bc5ea7866b419558ec2682a2ccb59"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              视频教程
+            </a>
+            <span>·</span>
+            <a
+              href="https://github.com/haixiong1997/Bilibili-Obsidian-Clipper"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub 仓库地址
+            </a>
+          </p>
+        </div>
+        <ol>
+          <li>在 Obsidian 社区插件市场安装并启用 <strong>Local REST API</strong>。</li>
+          <li>
+            在插件设置中勾选 <strong>Enable Non-encrypted (HTTP) Server</strong>，地址通常为
+            <code>http://127.0.0.1:27123</code>。
+          </li>
+          <li>复制 API Key，回到本页填写“Local REST API 地址”和“Local REST API Key”。</li>
+        </ol>
+      </section>
+
+      <label for="noteFolder">笔记目录（用于自动写入）</label>
+      <input id="noteFolder" type="text" placeholder="例如：Clippings/Video" />
+
+      <label for="obsidianApiBaseUrl">Local REST API 地址</label>
+      <input id="obsidianApiBaseUrl" type="text" placeholder="例如：http://127.0.0.1:27123" />
+
+      <label for="obsidianApiKey">Local REST API Key</label>
+      <input id="obsidianApiKey" type="password" placeholder="填入 Obsidian Local REST API 的 Key" />
+      <p class="hint inline-hint">填写完成后，建议先点击下方“测试连接”，确认显示“连接成功”再保存设置。</p>
+
+      <label for="tags">默认标签（逗号分隔）</label>
+      <input id="tags" type="text" placeholder="例如：clippings,video,subtitle" />
+
+      <label for="downloadFormat">下载格式</label>
+      <select id="downloadFormat">
+        <option value="srt">SRT</option>
+        <option value="txt">TXT</option>
+      </select>
+
+      <label class="checkbox">
+        <input id="includeTimestampInBody" type="checkbox" />
+        在字幕正文中保留时间戳
+      </label>
+
+      <label class="checkbox">
+        <input id="enableDebugLogs" type="checkbox" />
+        启用调试日志（仅在排查问题时开启）
+      </label>
+
+      <section class="field-group">
+        <h2>笔记属性（Frontmatter）</h2>
+        <p class="hint">勾选需要写入到 Obsidian 属性区的字段。</p>
+        <div class="field-grid">
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="title" /> title</label>
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="url" /> url</label>
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="platform" /> platform</label>
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="video_id" /> video_id</label>
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="bvid" /> bvid</label>
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="cid" /> cid</label>
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="author" /> author</label>
+          <label class="mini-checkbox">
+            <input type="checkbox" name="frontmatterField" value="upload_date" /> upload_date
+          </label>
+          <label class="mini-checkbox">
+            <input type="checkbox" name="frontmatterField" value="subtitle_lang" /> subtitle_lang
+          </label>
+          <label class="mini-checkbox">
+            <input type="checkbox" name="frontmatterField" value="created" /> created
+          </label>
+          <label class="mini-checkbox"><input type="checkbox" name="frontmatterField" value="tags" /> tags</label>
+        </div>
+      </section>
+
+      <div class="action-row">
+        <button id="saveBtn" type="button">保存设置</button>
+        <button id="testConnectionBtn" class="secondary-btn" type="button">测试连接</button>
+      </div>
+      <p id="status" class="status"></p>
+
+      <section class="about">
+        <h2>关于本插件</h2>
+        <div class="about-card">
+          <p class="about-row">
+            <span class="about-label">说明</span>
+            <span>基于 <a href="https://github.com/haixiong1997/Bilibili-Obsidian-Clipper" target="_blank" rel="noopener noreferrer">Bilibili-Obsidian-Clipper</a> 集成 YouTube 字幕抓取支持。</span>
+          </p>
+        </div>
+      </section>
+
+      <section class="about">
+        <h2>关注作者</h2>
+        <div class="about-card">
+          <p class="about-row">
+            <span class="about-label">项目地址</span>
+            <a
+              href="https://github.com/haixiong1997/Bilibili-Obsidian-Clipper"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              github.com/haixiong1997/Bilibili-Obsidian-Clipper
+            </a>
+          </p>
+          <p class="about-row">
+            <span class="about-label">bilibili</span>
+            <a
+              href="https://space.bilibili.com/243917657?spm_id_from=333.1387.0.0"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              space.bilibili.com/243917657
+            </a>
+          </p>
+          <p class="about-row">
+            <span class="about-label">YouTube</span>
+            <a href="https://www.youtube.com/@chen-r2l" target="_blank" rel="noopener noreferrer">
+              youtube.com/@chen-r2l
+            </a>
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <script src="./options.js"></script>
+  </body>
+</html>
