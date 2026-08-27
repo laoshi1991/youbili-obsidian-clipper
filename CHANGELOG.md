@@ -2,6 +2,7 @@
 
 | 时间 | 版本/提交 | 类型 | 变更内容 |
 | --- | --- | --- | --- |
+| 2026-08-27 17:41:48 | v1.17 | chore | 安全审计与历史清理：扫描确认工作区/全历史均无任何 API Key 泄露；但发现 git 历史 v1.00~v1.14 共 15 个提交仍保留 QUERY_LOG.md（含本机路径 /Users/caoshijie/... 与个人查询原文），且全部提交作者邮箱为真实 QQ 邮箱。用 git filter-branch 重写全部历史（从各提交移除 QUERY_LOG.md，作者/提交者邮箱统一替换为 223189724+laoshi1991@users.noreply.github.com），本地 reflog 清理 + gc 后强推 main 与 17 个 tag 至 GitHub；重写前全量备份于 /tmp/youbili-backup-pre-rewrite.bundle。注意：GitHub 对不可达旧提交仍按 SHA 缓存可达，彻底清除需联系 GitHub Support |
 | 2026-08-27 17:16:22 | v1.16 | docs | 新增 MIT LICENSE（版权人 laoshi1991），公开仓库从此可被自由使用、修改与二次分发，GitHub 仓库页将显示 MIT 协议徽标 |
 | 2026-08-27 17:11:36 | v1.15 | docs | 发布 GitHub 准备：README 重写为中英双语（开头并排展示微信群/小红书二维码，更新为当前架构说明：innertube 三客户端、双保存方式、章节识别、自动注入等；补英文全文镜像）；QUERY_LOG.md 移出 git 跟踪并入 .gitignore（含本机路径与个人查询记录，不上传，本地照常维护） |
 | 2026-08-27 17:06:35 | v1.14 | feat | 「加入群聊」区块改为双二维码并排展示：左微信群二维码、右小红书二维码（followme.jpg 入库，删除重复的关注作者.jpg），各带「微信群/小红书」文字说明，「作者小红书账号 → 小红书主页」链接行保留；CSS 改为 .qr-grid flex 布局 + .qr-item/figcaption 说明样式，二维码统一 max 200px 等比缩放；另修正 v1.13 提交曾误并入的两张二维码图（amend 撤出后由本次有意收录 followme.jpg）；headless Chrome 截图验证；manifest 1.0.12，41 项测试全部通过 |
