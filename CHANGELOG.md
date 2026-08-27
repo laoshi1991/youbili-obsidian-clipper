@@ -2,6 +2,7 @@
 
 | 时间 | 版本/提交 | 类型 | 变更内容 |
 | --- | --- | --- | --- |
+| 2026-08-27 17:04:23 | v1.13 | chore | 设置页微调：「关于本插件」说明中 Obsidian Clipper / Bilibili Obsidian Clipper 两个名称去掉超链接改为纯文字；二维码下方标签由「小红书」改为「作者小红书账号」；headless Chrome 截图验证（标签单行完整显示）；manifest 1.0.11，41 项测试全部通过 |
 | 2026-08-27 16:57:17 | v1.12 | chore | 弹窗顶部版本号改为纯文字：不再复用 .ghost 按钮样式（边框+灰底），新增 .version-badge 类（11px 浅灰纯文字），「设置」按钮样式不受影响；headless Chrome 截图验证；manifest 1.0.10，41 项测试全部通过 |
 | 2026-08-27 16:53:45 | v1.11 | feat | 设置页信息更新：配置指引删除「视频教程 / GitHub 仓库地址」链接；「关于本插件」说明改为"基于 Obsidian Clipper 插件和 Bilibili Obsidian Clipper 二次开发迭代"（两个名称分别链接官方仓库）；「关注作者」区块改为「加入群聊，无限进步」，内置微信群二维码（wechatgroup.png，200px 居中圆角展示）与小红书主页链接，移除原作者项目地址/bilibili/YouTube 三行；新增 .qr-code 样式；Chrome headless 截图验证渲染；manifest 1.0.9，41 项测试全部通过 |
 | 2026-08-27 16:07:13 | v1.10 | chore | 更换插件图标：Obsidian 紫渐变圆角方形底（#8B5CF6→#6D28D9）+ 白色圆角播放三角 + 白色字幕条（128/48px 双条字幕，16/32px 简化为单条加宽字幕条保证小尺寸辨识度），Pillow 1024 超采样 + LANCZOS 缩放生成；manifest 1.0.8，BOC_VERSION 同步，41 项测试全部通过 |
