@@ -1,6 +1,6 @@
 const DEFAULT_SETTINGS = {
   noteFolder: "Clippings/Video",
-  saveMethod: "rest",
+  saveMethod: "protocol",
   obsidianVault: "",
   obsidianApiBaseUrl: "http://127.0.0.1:27123",
   obsidianApiKey: "",
@@ -23,7 +23,7 @@ const DEFAULT_SETTINGS = {
   ]
 };
 
-const BOC_VERSION = "1.0.6";
+const BOC_VERSION = "1.0.7";
 const CACHE_KEY_PREFIX = "boc_subtitle_cache_";
 
 const state = {

@@ -237,3 +237,10 @@ ol {
 [hidden] {
   display: none !important;
 }
+
+/* 保存方式标签后的红色提醒 */
+.label-warn {
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 500;
+}

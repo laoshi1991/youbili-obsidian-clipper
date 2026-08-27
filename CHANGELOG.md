@@ -2,6 +2,7 @@
 
 | 时间 | 版本/提交 | 类型 | 变更内容 |
 | --- | --- | --- | --- |
+| 2026-08-27 16:04:04 | v1.09 | feat | 保存方式默认值改为 obsidian:// 协议（content/options/background/popup 四处 DEFAULT 常量同步，未保存过设置的新用户开箱即用免配置模式）；设置页「保存方式」标签后新增红色括号提示「（如需静默写入请选择 Local REST API）」；配置指引文案同步改为"默认协议模式，需静默写入再切 REST"；manifest 1.0.7，41 项测试全部通过 |
 | 2026-08-27 15:55:13 | v1.08 | feat | 新增「保存方式」开关：Local REST API（默认，行为不变）/ obsidian:// 协议（免装 Local REST API、免 Key）。协议模式与官方 Obsidian Web Clipper 同款：笔记内容优先经剪贴板传递（URI 加 &clipboard 参数由 Obsidian 读剪贴板，绕开 URL 长度限制），剪贴板不可用时退回 content= 全文内嵌；剪贴板写入在 popup（有焦点+用户手势）、URI 打开在 content script 页面上下文（自定义协议导航不卸载页面）；obsidian://new?file=vault/clipboard/content 参数，支持可选仓库名设置。设置页新增保存方式下拉与仓库名输入（按模式显隐 REST 字段，协议模式跳过 REST 地址校验），popup 协议分支、content 新增 popup-open-obsidian-protocol 消息与 buildObsidianProtocolUri 纯函数；manifest 1.0.6，测试增至 41 项全部通过 |
 | 2026-08-27 15:48:28 | v1.07 | chore | 无代码变更：向用户说明 Local REST API + Key 的用途（仅「保存到 Obsidian」按钮需要，抓字幕/复制/下载不依赖；浏览器扩展无法直接写磁盘，Local REST API 是写入仓库的桥，Key 是 localhost 接口的鉴权门禁），并说明可选的 obsidian:// 协议替代方案 |
 | 2026-08-27 15:46:21 | v1.06 | docs | 用户确认 YouTube 字幕抓取成功。最终可用架构：innertube /player IOS 客户端（不带 Cookie）取字幕轨 → baseUrl 原样 GET 取 srv1/srv3 XML → 属性顺序无关解析 + 链式实体解码；/next 取结构化章节；watch 页 HTML + get_transcript 保留为兜底链；popup 自动注入 content script 免手动刷新 |

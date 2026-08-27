@@ -19,7 +19,7 @@ const el = {
 let latestPayload = null;
 const DEFAULT_SETTINGS = {
   downloadFormat: "srt",
-  saveMethod: "rest"
+  saveMethod: "protocol"
 };
 
 init().catch((error) => {

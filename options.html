@@ -40,13 +40,13 @@
           </li>
           <li>复制 API Key，回到本页填写“Local REST API 地址”和“Local REST API Key”。</li>
         </ol>
-        <p class="hint">不想装 Local REST API？把下方「保存方式」切换为 <strong>obsidian:// 协议</strong> 即可（免插件免 Key）。</p>
+        <p class="hint">默认使用 obsidian:// 协议（免插件免 Key）。如需静默写入仓库，把「保存方式」切换为 <strong>Local REST API</strong> 并按以下步骤配置。</p>
       </section>
 
       <label for="noteFolder">笔记目录（用于自动写入）</label>
       <input id="noteFolder" type="text" placeholder="例如：Clippings/Video" />
 
-      <label for="saveMethod">保存方式</label>
+      <label for="saveMethod">保存方式 <span class="label-warn">（如需静默写入请选择 Local REST API）</span></label>
       <select id="saveMethod">
         <option value="rest">Local REST API（需装 Obsidian 插件 + API Key）</option>
         <option value="protocol">obsidian:// 协议（免插件免 Key）</option>
