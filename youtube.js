@@ -239,6 +239,158 @@
     return chapters;
   }
 
+  // —— timedtext XML 兜底解析（不依赖 DOMParser，纯字符串处理，可在 Node 测试） ——
+
+  const XML_ENTITIES = {
+    "&amp;": "&",
+    "&lt;": "<",
+    "&gt;": ">",
+    "&quot;": '"',
+    "&apos;": "'",
+    "&#39;": "'",
+    "&#34;": '"'
+  };
+
+  function decodeXmlEntities(text) {
+    return String(text || "")
+      .replace(/&#(\d+);/g, (m, code) => {
+        const num = Number(code);
+        return Number.isFinite(num) ? String.fromCodePoint(num) : m;
+      })
+      .replace(/&(#x[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g, (m, name) => {
+        const key = `&${name};`;
+        return XML_ENTITIES[key] || (name.startsWith("#x") ? String.fromCodePoint(parseInt(name.slice(2), 16)) : m);
+      });
+  }
+
+  // 解析 timedtext 无 fmt 参数时返回的 XML：
+  // 旧版 srv1：<transcript><text start="0.48" dur="2.1">hello</text></transcript>
+  // 新版 srv3：<timedtext><body><p t="480" d="2100"><s>hello</s></p></body></timedtext>
+  function parseTimedTextXml(text) {
+    const xml = String(text || "").trim();
+    if (!xml || !xml.startsWith("<")) {
+      return [];
+    }
+
+    const body = [];
+    const legacyPattern = /<text\s+start="([\d.]+)"\s+dur="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
+    let match;
+    while ((match = legacyPattern.exec(xml)) !== null) {
+      const content = decodeXmlEntities(match[3].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+      if (content) {
+        body.push({ from: Number(match[1]) || 0, to: (Number(match[1]) || 0) + (Number(match[2]) || 0), content });
+      }
+    }
+    if (body.length > 0) {
+      return body;
+    }
+
+    const srv3Pattern = /<p\s+[^>]*\bt="(\d+)"[^>]*\bd="(\d+)"[^>]*>([\s\S]*?)<\/p>/g;
+    while ((match = srv3Pattern.exec(xml)) !== null) {
+      const content = decodeXmlEntities(match[3].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+      if (content) {
+        const from = (Number(match[1]) || 0) / 1000;
+        body.push({ from, to: from + (Number(match[2]) || 0) / 1000, content });
+      }
+    }
+    return body;
+  }
+
+  // —— innertube get_transcript 兜底（YouTube「显示转录」面板同款接口） ——
+
+  // 从 watch 页 HTML 提取 INNERTUBE_CONTEXT_CLIENT_VERSION（ytcfg）。
+  function extractInnertubeClientVersion(html) {
+    const match = String(html || "").match(/INNERTUBE_CONTEXT_CLIENT_VERSION":"([\d.]+)"/);
+    return match ? match[1] : "";
+  }
+
+  // 从 watch 页 HTML 提取现成的 getTranscriptEndpoint.params（含 & 等转义）。
+  function extractTranscriptParams(html) {
+    const match = String(html || "").match(/"getTranscriptEndpoint":\s*\{\s*"params":\s*"((?:[^"\\]|\\.)*)"/);
+    if (!match) {
+      return "";
+    }
+    try {
+      return JSON.parse(`"${match[1]}"`);
+    } catch {
+      return "";
+    }
+  }
+
+  // 读取单个 cue（transcriptCueRenderer / transcriptSegmentRenderer 两种形态）。
+  function readTranscriptCue(renderer) {
+    if (!renderer || typeof renderer !== "object") {
+      return null;
+    }
+    let from = -1;
+    const startMs = Number(renderer.startMs);
+    if (Number.isFinite(startMs) && startMs >= 0) {
+      from = startMs / 1000;
+    } else if (renderer.startTimeText?.simpleText) {
+      from = parseTimestampToSeconds(renderer.startTimeText.simpleText);
+    }
+    if (from < 0) {
+      return null;
+    }
+
+    let content = "";
+    if (Array.isArray(renderer.snippet?.runs)) {
+      content = renderer.snippet.runs.map((run) => String(run?.text || "")).join("");
+    } else if (typeof renderer.snippet?.simpleText === "string") {
+      content = renderer.snippet.simpleText;
+    } else if (typeof renderer.cue === "string") {
+      content = renderer.cue;
+    }
+    content = content.replace(/\s+/g, " ").trim();
+    if (!content) {
+      return null;
+    }
+
+    const durationMs = Number(renderer.durationMs);
+    return {
+      from,
+      to: from + (Number.isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : 0),
+      content
+    };
+  }
+
+  // 递归遍历 get_transcript 响应，收集所有 cue（对响应结构变化有韧性）。
+  function parseGetTranscriptResponse(json) {
+    const cues = [];
+
+    const walk = (node) => {
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+        return;
+      }
+      if (!node || typeof node !== "object") {
+        return;
+      }
+      const cue =
+        readTranscriptCue(node.transcriptCueRenderer) ||
+        readTranscriptCue(node.transcriptSegmentRenderer);
+      if (cue) {
+        cues.push(cue);
+        return;
+      }
+      Object.values(node).forEach(walk);
+    };
+
+    walk(json);
+    cues.sort((a, b) => a.from - b.from);
+
+    // 去掉相邻重复（不同 panel 结构可能重复出现同一段）
+    const unique = [];
+    for (const cue of cues) {
+      const last = unique[unique.length - 1];
+      if (last && last.from === cue.from && last.content === cue.content) {
+        continue;
+      }
+      unique.push(cue);
+    }
+    return unique;
+  }
+
   globalThis.YouBiliYouTube = {
     extractYouTubeVideoId,
     parseYouTubePlayerResponse,
@@ -246,6 +398,11 @@
     parseJson3Transcript,
     parseYouTubeChapters,
     parseTimestampToSeconds,
-    buildTrackUrl
+    buildTrackUrl,
+    parseTimedTextXml,
+    decodeXmlEntities,
+    extractInnertubeClientVersion,
+    extractTranscriptParams,
+    parseGetTranscriptResponse
   };
 })();

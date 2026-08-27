@@ -188,5 +188,112 @@ test("带/不带 query 的拼接", () => {
   assert.strictEqual(Y.buildTrackUrl(""), "");
 });
 
+console.log("parseTimedTextXml");
+test("srv1 旧版 XML 解析（含实体转义）", () => {
+  const xml = '<transcript><text start="0.48" dur="2.1">hello &amp; welcome</text><text start="2.7" dur="1.5">world</text></transcript>';
+  assert.deepStrictEqual(Y.parseTimedTextXml(xml), [
+    { from: 0.48, to: 2.58, content: "hello & welcome" },
+    { from: 2.7, to: 4.2, content: "world" }
+  ]);
+});
+test("srv3 新版 XML 解析（嵌套 <s> 标签）", () => {
+  const xml = '<timedtext><body><p t="480" d="2100"><s>hello </s><s>there</s></p></body></timedtext>';
+  assert.deepStrictEqual(Y.parseTimedTextXml(xml), [{ from: 0.48, to: 2.58, content: "hello there" }]);
+});
+test("空串 / 非 XML 返回空数组", () => {
+  assert.deepStrictEqual(Y.parseTimedTextXml(""), []);
+  assert.deepStrictEqual(Y.parseTimedTextXml("consent page"), []);
+});
+
+console.log("decodeXmlEntities");
+test("常见实体解码", () => {
+  assert.strictEqual(Y.decodeXmlEntities("a&amp;b&lt;c&gt;d&quot;e&#39;f"), "a&b<c>d\"e'f");
+  assert.strictEqual(Y.decodeXmlEntities("&#20013;&#25991;"), "中文");
+});
+
+console.log("extractInnertubeClientVersion / extractTranscriptParams");
+test("从 ytcfg 提取 clientVersion", () => {
+  const html = 'ytcfg.set({"INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20240827.01.00","OTHER":"x"});';
+  assert.strictEqual(Y.extractInnertubeClientVersion(html), "2.20240827.01.00");
+  assert.strictEqual(Y.extractInnertubeClientVersion("<html></html>"), "");
+});
+test("提取 getTranscriptEndpoint.params（含 \\u0026 转义）", () => {
+  const html = '"getTranscriptEndpoint":{"params":"CgtsZWdhY3k&dHJhbnNjcmlwdA%3D%3D"}';
+  assert.strictEqual(Y.extractTranscriptParams(html), "CgtsZWdhY3k&dHJhbnNjcmlwdA%3D%3D");
+  assert.strictEqual(Y.extractTranscriptParams("<html></html>"), "");
+});
+
+console.log("parseGetTranscriptResponse");
+test("递归解析 cueGroups（startMs + snippet.runs）", () => {
+  const json = {
+    actions: [
+      {
+        updateEngagementPanelAction: {
+          content: {
+            transcriptRenderer: {
+              body: {
+                transcriptBodyRenderer: {
+                  cueGroups: [
+                    {
+                      transcriptCueGroupRenderer: {
+                        cues: [
+                          {
+                            transcriptCueRenderer: {
+                              cue: "never gonna give you up",
+                              startMs: "1530",
+                              durationMs: "4770",
+                              startTimeText: { simpleText: "0:01" },
+                              snippet: { runs: [{ text: "never gonna give you up" }] }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      transcriptCueGroupRenderer: {
+                        cues: [
+                          {
+                            transcriptCueRenderer: {
+                              startMs: "6300",
+                              durationMs: "2000",
+                              startTimeText: { simpleText: "0:06" },
+                              snippet: { runs: [{ text: "never gonna " }, { text: "let you down" }] }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  };
+  assert.deepStrictEqual(Y.parseGetTranscriptResponse(json), [
+    { from: 1.53, to: 6.3, content: "never gonna give you up" },
+    { from: 6.3, to: 8.3, content: "never gonna let you down" }
+  ]);
+});
+test("startTimeText 兜底 + 相邻重复去重", () => {
+  const json = {
+    segments: [
+      { transcriptSegmentRenderer: { startTimeText: { simpleText: "1:02" }, snippet: { runs: [{ text: "hello" }] } } },
+      { transcriptSegmentRenderer: { startTimeText: { simpleText: "1:02" }, snippet: { runs: [{ text: "hello" }] } } },
+      { transcriptSegmentRenderer: { startTimeText: { simpleText: "1:05" }, snippet: { simpleText: "world" } } }
+    ]
+  };
+  assert.deepStrictEqual(Y.parseGetTranscriptResponse(json), [
+    { from: 62, to: 62, content: "hello" },
+    { from: 65, to: 65, content: "world" }
+  ]);
+});
+test("空响应返回空数组", () => {
+  assert.deepStrictEqual(Y.parseGetTranscriptResponse({}), []);
+  assert.deepStrictEqual(Y.parseGetTranscriptResponse(null), []);
+});
+
 console.log(`\n结果: ${passed} 通过, ${failed} 失败`);
 process.exit(failed > 0 ? 1 : 0);

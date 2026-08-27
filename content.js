@@ -29,6 +29,7 @@ const state = {
   fetchRunId: 0,
   site: "bilibili",
   youtubeVideoId: "",
+  youtubeInnertube: null,
   bvid: "",
   aid: "",
   cid: "",
@@ -267,6 +268,7 @@ function resetClipState() {
   state.cid = "";
   state.cidSource = "";
   state.youtubeVideoId = "";
+  state.youtubeInnertube = null;
   state.videoDuration = 0;
   state.description = "";
   state.title = "";
@@ -505,6 +507,16 @@ async function refreshYouTubeClip(runId) {
     if (!playerResponse) {
       throw new Error("未能从 YouTube 页面解析出视频信息，可能是网络或风控问题，请稍后重试。");
     }
+
+    // 缓存 innertube get_transcript 所需参数（timedtext 被风控返回空体时兜底）。
+    state.youtubeInnertube = {
+      clientVersion: YouBiliYouTube.extractInnertubeClientVersion(html),
+      transcriptParams: YouBiliYouTube.extractTranscriptParams(html)
+    };
+    logInfo("[BOC] youtube innertube fallback ready", {
+      hasClientVersion: Boolean(state.youtubeInnertube.clientVersion),
+      hasTranscriptParams: Boolean(state.youtubeInnertube.transcriptParams)
+    });
 
     const meta = YouBiliYouTube.normalizePlayerResponse(playerResponse);
     state.title = meta.title || readYouTubeDomTitle(videoId);
@@ -1638,11 +1650,90 @@ function readRuntimeVideoDuration() {
 async function fetchSubtitleBody(url) {
   logInfo("[BOC] fetch subtitle body", { url });
   if (state.site === "youtube") {
-    // timedtext 同源请求，返回 fmt=json3 结构，归一化成 {body}。
-    const json = await fetchJson(url);
-    return { body: YouBiliYouTube.parseJson3Transcript(json) };
+    return { body: await fetchYouTubeSubtitleBody(url) };
   }
   return fetchJsonInBackground(url);
+}
+
+// YouTube 字幕内容多策略兜底：
+// YouTube 会对部分直连的 timedtext 请求返回 200 空体（风控），
+// 依次尝试：json3（带 Cookie）→ json3（无 Cookie）→ innertube get_transcript
+//（与页面「显示转录」面板同接口，params 直接取自 watch 页）→ timedtext XML。
+async function fetchYouTubeSubtitleBody(trackUrl) {
+  const innertube = state.youtubeInnertube || {};
+  const plainUrl = trackUrl.replace(/([?&])fmt=json3/, (match, sep) => (sep === "?" ? "?" : ""));
+
+  const attempts = [
+    { name: "timedtext-json3", run: () => fetchYouTubeJson3(trackUrl, "include") },
+    { name: "timedtext-json3-nocookie", run: () => fetchYouTubeJson3(trackUrl, "omit") }
+  ];
+  if (innertube.transcriptParams && innertube.clientVersion) {
+    attempts.push({
+      name: "innertube-get-transcript",
+      run: () => fetchYouTubeInnertube(innertube)
+    });
+  }
+  attempts.push({ name: "timedtext-xml", run: () => fetchYouTubeXml(plainUrl) });
+
+  for (const attempt of attempts) {
+    try {
+      const body = await attempt.run();
+      if (Array.isArray(body) && body.length > 0) {
+        logInfo(`[BOC] youtube subtitle fetched via ${attempt.name}`, { lines: body.length });
+        return body;
+      }
+      logWarn(`[BOC] youtube subtitle empty via ${attempt.name}`);
+    } catch (error) {
+      logWarn(`[BOC] youtube subtitle failed via ${attempt.name}`, {
+        error: getErrorMessage(error)
+      });
+    }
+  }
+  throw new Error("字幕接口均返回空内容（timedtext 与 get_transcript 均未成功），请稍后重试。");
+}
+
+async function fetchYouTubeJson3(url, credentialsMode) {
+  const response = await fetch(url, { credentials: credentialsMode, cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`请求失败：${response.status}`);
+  }
+  const text = await response.text();
+  if (!text.trim()) {
+    return [];
+  }
+  return YouBiliYouTube.parseJson3Transcript(JSON.parse(text));
+}
+
+async function fetchYouTubeInnertube({ clientVersion, transcriptParams }) {
+  // 注意：get_transcript 返回视频默认语言的转录，不跟随手动选择的字幕轨道。
+  const response = await fetch(
+    "https://www.youtube.com/youtubei/v1/get_transcript?prettyPrint=false",
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        context: { client: { clientName: "WEB", clientVersion } },
+        params: transcriptParams
+      })
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`请求失败：${response.status}`);
+  }
+  const text = await response.text();
+  if (!text.trim()) {
+    return [];
+  }
+  return YouBiliYouTube.parseGetTranscriptResponse(JSON.parse(text));
+}
+
+async function fetchYouTubeXml(url) {
+  const response = await fetch(url, { credentials: "include", cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`请求失败：${response.status}`);
+  }
+  return YouBiliYouTube.parseTimedTextXml(await response.text());
 }
 
 async function fetchJson(url) {
