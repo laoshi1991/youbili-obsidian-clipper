@@ -216,11 +216,31 @@ button {
   text-decoration: underline;
 }
 
-/* 加入群聊：微信群二维码 */
+/* 加入群聊：二维码并排展示 */
+.qr-grid {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.qr-item {
+  margin: 4px 0 12px;
+  text-align: center;
+}
+
+.qr-item figcaption {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4b5563;
+}
+
 .qr-code {
   display: block;
-  width: 200px;
-  margin: 4px auto 12px;
+  max-width: 200px;
+  max-height: 200px;
+  margin: 0 auto;
   border-radius: 10px;
   background: #fff;
 }
