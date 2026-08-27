@@ -12,7 +12,8 @@ const el = {
   copyBtn: document.getElementById("copyBtn"),
   downloadBtn: document.getElementById("downloadBtn"),
   sendBtn: document.getElementById("sendBtn"),
-  settingsBtn: document.getElementById("settingsBtn")
+  settingsBtn: document.getElementById("settingsBtn"),
+  versionBadge: document.getElementById("versionBadge")
 };
 
 let latestPayload = null;
@@ -25,6 +26,9 @@ init().catch((error) => {
 });
 
 async function init() {
+  if (el.versionBadge) {
+    el.versionBadge.textContent = `v${chrome.runtime.getManifest().version}`;
+  }
   bindEvents();
   await refreshFromTab();
 }

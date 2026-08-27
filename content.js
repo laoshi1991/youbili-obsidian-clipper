@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   ]
 };
 
-const BOC_VERSION = "1.0.0";
+const BOC_VERSION = "1.0.4";
 const CACHE_KEY_PREFIX = "boc_subtitle_cache_";
 
 const state = {
@@ -499,19 +499,19 @@ async function refreshYouTubeClip(runId) {
     state.bvid = "";
     state.cid = "";
 
-    // obsidian-clipper（defuddle）同款方案：
+    // obsidian-clipper（defuddle）同款方案（本机 curl 已验证可通）：
     // 优先用 innertube /player 接口以 IOS/ANDROID 客户端身份拿字幕轨——
     // watch 页 HTML 里的轨道属于 WEB 客户端，直连 timedtext 需要 pot token，会返回 200 空体；
     // innertube IOS/ANDROID 返回的 baseUrl 可直接 GET 到字幕。
     // 全部客户端失败时退回 watch 页 HTML 解析（WEB 轨道 + get_transcript 兜底链）。
-    let playerData = await fetchYouTubePlayerData(videoId);
-    if (!playerData) {
-      playerData = await fetchYouTubePlayerData(videoId);
+    let attempt = await fetchYouTubePlayerData(videoId);
+    if (!attempt.data) {
+      attempt = await fetchYouTubePlayerData(videoId);
     }
     ensureRunActive(runId);
 
-    if (playerData) {
-      const meta = YouBiliYouTube.normalizePlayerResponse(playerData);
+    if (attempt.data) {
+      const meta = YouBiliYouTube.normalizePlayerResponse(attempt.data);
       state.title = meta.title || readYouTubeDomTitle(videoId);
       state.author = meta.author || "";
       state.uploadDate = meta.uploadDate || "";
@@ -526,7 +526,16 @@ async function refreshYouTubeClip(runId) {
         state.chapters = YouBiliYouTube.parseYouTubeChapters(meta.description, state.videoDuration);
       }
     } else {
-      await refreshYouTubeFromWatchHtml(videoId, runId);
+      try {
+        await refreshYouTubeFromWatchHtml(videoId, runId);
+      } catch (error) {
+        if (isStaleRunError(error)) {
+          throw error;
+        }
+        throw new Error(
+          `innertube 三客户端均失败（${attempt.summary || "无结果"}）；watch 页兜底也失败：${getErrorMessage(error)}`
+        );
+      }
     }
 
     logInfo("[BOC] youtube meta", {
@@ -590,10 +599,12 @@ async function fetchYouTubeWatchHtml(videoId) {
   return response.text();
 }
 
-// innertube /player 客户端链（defuddle fetchPlayerData 同款）：
+// innertube /player 客户端链（defuddle fetchPlayerData 同款，已本机 curl 验证）：
 // IOS 不需要自定义 User-Agent（浏览器 fetch 本来也设不了），成功率最高；
 // ANDROID 需要 UA（浏览器里会被忽略，等于退化尝试）；WEB 最后。
-// 只要某个客户端返回了字幕轨就立即采用。
+// 不带 Cookie（defuddle 从插件页发请求同样无 Cookie；带上登录态反而可能触发风控分支）。
+// 返回 { data, summary }：data 为 playerResponse JSON 或 null；
+// summary 记录每个客户端的结果（拼进最终错误信息，不用开控制台也能定位）。
 async function fetchYouTubePlayerData(videoId) {
   const clients = [
     { name: "IOS", version: "20.10.3", userAgent: "" },
@@ -605,6 +616,7 @@ async function fetchYouTubePlayerData(videoId) {
     { name: "WEB", version: "2.20240101.00.00", userAgent: "" }
   ];
 
+  const results = [];
   for (const client of clients) {
     try {
       const headers = { "Content-Type": "application/json" };
@@ -613,7 +625,7 @@ async function fetchYouTubePlayerData(videoId) {
       }
       const response = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
         method: "POST",
-        credentials: "include",
+        credentials: "omit",
         headers,
         cache: "no-store",
         signal: AbortSignal.timeout(10000),
@@ -623,6 +635,7 @@ async function fetchYouTubePlayerData(videoId) {
         })
       });
       if (!response.ok) {
+        results.push(`${client.name}:HTTP${response.status}`);
         logWarn("[BOC] youtube innertube player http error", {
           client: client.name,
           status: response.status
@@ -631,6 +644,7 @@ async function fetchYouTubePlayerData(videoId) {
       }
       const text = await response.text();
       if (!text.trim()) {
+        results.push(`${client.name}:空响应`);
         logWarn("[BOC] youtube innertube player empty body", { client: client.name });
         continue;
       }
@@ -638,25 +652,27 @@ async function fetchYouTubePlayerData(videoId) {
       const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
       if (Array.isArray(tracks) && tracks.length > 0) {
         logInfo("[BOC] youtube innertube player ok", { client: client.name, tracks: tracks.length });
-        return data;
+        return { data, summary: results.join("；") };
       }
+      results.push(`${client.name}:无字幕轨`);
       logWarn("[BOC] youtube innertube player no captions", { client: client.name });
     } catch (error) {
+      results.push(`${client.name}:${getErrorMessage(error)}`);
       logWarn("[BOC] youtube innertube player failed", {
         client: client.name,
         error: getErrorMessage(error)
       });
     }
   }
-  return null;
+  return { data: null, summary: results.join("；") };
 }
 
-// innertube /next：结构化章节（进度条分段 + 转录面板 macro markers）。
+// innertube /next：结构化章节（进度条分段 + 转录面板 macro markers）。不带 Cookie，与 /player 一致。
 async function fetchYouTubeChapters(videoId) {
   try {
     const response = await fetch("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", {
       method: "POST",
-      credentials: "include",
+      credentials: "omit",
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
@@ -1795,6 +1811,7 @@ async function fetchYouTubeSubtitleBody(trackUrl) {
     });
   }
 
+  const results = [];
   for (const attempt of attempts) {
     try {
       const body = await attempt.run();
@@ -1802,14 +1819,16 @@ async function fetchYouTubeSubtitleBody(trackUrl) {
         logInfo(`[BOC] youtube subtitle fetched via ${attempt.name}`, { lines: body.length });
         return body;
       }
+      results.push(`${attempt.name}:空`);
       logWarn(`[BOC] youtube subtitle empty via ${attempt.name}`);
     } catch (error) {
+      results.push(`${attempt.name}:${getErrorMessage(error)}`);
       logWarn(`[BOC] youtube subtitle failed via ${attempt.name}`, {
         error: getErrorMessage(error)
       });
     }
   }
-  throw new Error("字幕接口均返回空内容（timedtext 与 get_transcript 均未成功），请稍后重试。");
+  throw new Error(`字幕接口均返回空内容（${results.join("；")}），请稍后重试。`);
 }
 
 async function fetchYouTubeJson3(url) {

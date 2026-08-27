@@ -221,6 +221,12 @@ test("常见实体解码", () => {
   assert.strictEqual(Y.decodeXmlEntities("a&amp;b&lt;c&gt;d&quot;e&#39;f"), "a&b<c>d\"e'f");
   assert.strictEqual(Y.decodeXmlEntities("&#20013;&#25991;"), "中文");
 });
+test("YouTube 双重转义（&amp;#39; → '）与解码顺序", () => {
+  assert.strictEqual(Y.decodeXmlEntities("that&amp;#39;s"), "that's");
+  // 单链解码只剥一层：&amp;amp; → &amp;（与 defuddle 行为一致）
+  assert.strictEqual(Y.decodeXmlEntities("&amp;amp;"), "&amp;");
+  assert.strictEqual(Y.decodeXmlEntities("&#x4e2d;&#25991;"), "中文");
+});
 
 console.log("extractInnertubeClientVersion / extractTranscriptParams");
 test("从 ytcfg 提取 clientVersion", () => {

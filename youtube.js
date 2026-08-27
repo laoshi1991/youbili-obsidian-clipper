@@ -243,26 +243,22 @@
 
   // —— timedtext XML 兜底解析（不依赖 DOMParser，纯字符串处理，可在 Node 测试） ——
 
-  const XML_ENTITIES = {
-    "&amp;": "&",
-    "&lt;": "<",
-    "&gt;": ">",
-    "&quot;": '"',
-    "&apos;": "'",
-    "&#39;": "'",
-    "&#34;": '"'
-  };
-
   function decodeXmlEntities(text) {
+    // 与 defuddle 同序：先 &amp; 再其余命名/数字实体，
+    // 这样 YouTube 双重转义（如 &amp;#39;）会在一条链里解成 '。
+    const safeFromCodePoint = (value, radix) => {
+      const code = parseInt(value, radix);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    };
     return String(text || "")
-      .replace(/&#(\d+);/g, (m, code) => {
-        const num = Number(code);
-        return Number.isFinite(num) ? String.fromCodePoint(num) : m;
-      })
-      .replace(/&(#x[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g, (m, name) => {
-        const key = `&${name};`;
-        return XML_ENTITIES[key] || (name.startsWith("#x") ? String.fromCodePoint(parseInt(name.slice(2), 16)) : m);
-      });
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&apos;/g, "'")
+      .replace(/&#x([0-9a-fA-F]+);/g, (m, hex) => safeFromCodePoint(hex, 16))
+      .replace(/&#(\d+);/g, (m, dec) => safeFromCodePoint(dec, 10));
   }
 
   // 解析 timedtext 无 fmt 参数时返回的 XML：
