@@ -42,6 +42,13 @@ body {
   cursor: pointer;
 }
 
+/* 版本号：纯文字，不带背景框 */
+.version-badge {
+  font-size: 11px;
+  color: #9a9a9a;
+  cursor: default;
+}
+
 .status {
   margin: 0;
   font-size: 12px;

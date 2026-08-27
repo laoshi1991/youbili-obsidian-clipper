@@ -23,7 +23,7 @@ const DEFAULT_SETTINGS = {
   ]
 };
 
-const BOC_VERSION = "1.0.9";
+const BOC_VERSION = "1.0.10";
 const CACHE_KEY_PREFIX = "boc_subtitle_cache_";
 
 const state = {
