@@ -499,33 +499,35 @@ async function refreshYouTubeClip(runId) {
     state.bvid = "";
     state.cid = "";
 
-    // 同源拉取 watch 页 HTML：带上页面 Cookie 与正确的 Origin/Referer，
-    // 再从中解析 ytInitialPlayerResponse（与 SPA 导航状态无关，永远最新）。
-    const html = await retryAsync(() => fetchYouTubeWatchHtml(videoId), 2, 500);
-    ensureRunActive(runId);
-    const playerResponse = YouBiliYouTube.parseYouTubePlayerResponse(html);
-    if (!playerResponse) {
-      throw new Error("未能从 YouTube 页面解析出视频信息，可能是网络或风控问题，请稍后重试。");
+    // obsidian-clipper（defuddle）同款方案：
+    // 优先用 innertube /player 接口以 IOS/ANDROID 客户端身份拿字幕轨——
+    // watch 页 HTML 里的轨道属于 WEB 客户端，直连 timedtext 需要 pot token，会返回 200 空体；
+    // innertube IOS/ANDROID 返回的 baseUrl 可直接 GET 到字幕。
+    // 全部客户端失败时退回 watch 页 HTML 解析（WEB 轨道 + get_transcript 兜底链）。
+    let playerData = await fetchYouTubePlayerData(videoId);
+    if (!playerData) {
+      playerData = await fetchYouTubePlayerData(videoId);
     }
+    ensureRunActive(runId);
 
-    // 缓存 innertube get_transcript 所需参数（timedtext 被风控返回空体时兜底）。
-    state.youtubeInnertube = {
-      clientVersion: YouBiliYouTube.extractInnertubeClientVersion(html),
-      transcriptParams: YouBiliYouTube.extractTranscriptParams(html)
-    };
-    logInfo("[BOC] youtube innertube fallback ready", {
-      hasClientVersion: Boolean(state.youtubeInnertube.clientVersion),
-      hasTranscriptParams: Boolean(state.youtubeInnertube.transcriptParams)
-    });
+    if (playerData) {
+      const meta = YouBiliYouTube.normalizePlayerResponse(playerData);
+      state.title = meta.title || readYouTubeDomTitle(videoId);
+      state.author = meta.author || "";
+      state.uploadDate = meta.uploadDate || "";
+      state.description = meta.description || "";
+      state.videoDuration = meta.durationSeconds || readRuntimeVideoDuration();
+      state.subtitles = meta.tracks;
+      state.youtubeInnertube = null;
 
-    const meta = YouBiliYouTube.normalizePlayerResponse(playerResponse);
-    state.title = meta.title || readYouTubeDomTitle(videoId);
-    state.author = meta.author || "";
-    state.uploadDate = meta.uploadDate || "";
-    state.description = meta.description || "";
-    state.videoDuration = meta.durationSeconds || readRuntimeVideoDuration();
-    state.subtitles = meta.tracks;
-    state.chapters = YouBiliYouTube.parseYouTubeChapters(meta.description, state.videoDuration);
+      // 章节：/next 结构化章节（进度条/转录面板）优先，简介时间戳兜底。
+      state.chapters = await fetchYouTubeChapters(videoId);
+      if (state.chapters.length === 0) {
+        state.chapters = YouBiliYouTube.parseYouTubeChapters(meta.description, state.videoDuration);
+      }
+    } else {
+      await refreshYouTubeFromWatchHtml(videoId, runId);
+    }
 
     logInfo("[BOC] youtube meta", {
       videoId,
@@ -586,6 +588,126 @@ async function fetchYouTubeWatchHtml(videoId) {
     throw new Error(`请求失败：${response.status}`);
   }
   return response.text();
+}
+
+// innertube /player 客户端链（defuddle fetchPlayerData 同款）：
+// IOS 不需要自定义 User-Agent（浏览器 fetch 本来也设不了），成功率最高；
+// ANDROID 需要 UA（浏览器里会被忽略，等于退化尝试）；WEB 最后。
+// 只要某个客户端返回了字幕轨就立即采用。
+async function fetchYouTubePlayerData(videoId) {
+  const clients = [
+    { name: "IOS", version: "20.10.3", userAgent: "" },
+    {
+      name: "ANDROID",
+      version: "20.10.38",
+      userAgent: "com.google.android.youtube/20.10.38 (Linux; U; Android 14)"
+    },
+    { name: "WEB", version: "2.20240101.00.00", userAgent: "" }
+  ];
+
+  for (const client of clients) {
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (client.userAgent) {
+        headers["User-Agent"] = client.userAgent;
+      }
+      const response = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+        method: "POST",
+        credentials: "include",
+        headers,
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({
+          context: { client: { clientName: client.name, clientVersion: client.version } },
+          videoId
+        })
+      });
+      if (!response.ok) {
+        logWarn("[BOC] youtube innertube player http error", {
+          client: client.name,
+          status: response.status
+        });
+        continue;
+      }
+      const text = await response.text();
+      if (!text.trim()) {
+        logWarn("[BOC] youtube innertube player empty body", { client: client.name });
+        continue;
+      }
+      const data = JSON.parse(text);
+      const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+      if (Array.isArray(tracks) && tracks.length > 0) {
+        logInfo("[BOC] youtube innertube player ok", { client: client.name, tracks: tracks.length });
+        return data;
+      }
+      logWarn("[BOC] youtube innertube player no captions", { client: client.name });
+    } catch (error) {
+      logWarn("[BOC] youtube innertube player failed", {
+        client: client.name,
+        error: getErrorMessage(error)
+      });
+    }
+  }
+  return null;
+}
+
+// innertube /next：结构化章节（进度条分段 + 转录面板 macro markers）。
+async function fetchYouTubeChapters(videoId) {
+  try {
+    const response = await fetch("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        context: { client: { clientName: "WEB", clientVersion: "2.20240101.00.00" } },
+        videoId
+      })
+    });
+    if (!response.ok) {
+      return [];
+    }
+    const text = await response.text();
+    if (!text.trim()) {
+      return [];
+    }
+    const chapters = YouBiliYouTube.parseInnertubeChapters(JSON.parse(text));
+    logInfo("[BOC] youtube chapters via innertube", { chapters: chapters.length });
+    return chapters;
+  } catch (error) {
+    logWarn("[BOC] youtube chapters failed", { error: getErrorMessage(error) });
+    return [];
+  }
+}
+
+// 兜底流程：innertube 全挂时退回 watch 页 HTML 解析（v1.02 的老路径）。
+async function refreshYouTubeFromWatchHtml(videoId, runId) {
+  const html = await retryAsync(() => fetchYouTubeWatchHtml(videoId), 2, 500);
+  ensureRunActive(runId);
+  const playerResponse = YouBiliYouTube.parseYouTubePlayerResponse(html);
+  if (!playerResponse) {
+    throw new Error("未能从 YouTube 获取视频信息（innertube 与 watch 页均失败），请稍后重试。");
+  }
+
+  // 缓存 innertube get_transcript 所需参数（WEB 轨道被风控返回空体时兜底）。
+  state.youtubeInnertube = {
+    clientVersion: YouBiliYouTube.extractInnertubeClientVersion(html),
+    transcriptParams: YouBiliYouTube.extractTranscriptParams(html)
+  };
+  logInfo("[BOC] youtube watch html fallback", {
+    hasClientVersion: Boolean(state.youtubeInnertube.clientVersion),
+    hasTranscriptParams: Boolean(state.youtubeInnertube.transcriptParams)
+  });
+
+  const meta = YouBiliYouTube.normalizePlayerResponse(playerResponse);
+  state.title = meta.title || readYouTubeDomTitle(videoId);
+  state.author = meta.author || "";
+  state.uploadDate = meta.uploadDate || "";
+  state.description = meta.description || "";
+  state.videoDuration = meta.durationSeconds || readRuntimeVideoDuration();
+  state.subtitles = meta.tracks;
+  state.chapters = YouBiliYouTube.parseYouTubeChapters(meta.description, state.videoDuration);
 }
 
 function readYouTubeDomTitle(videoId) {
@@ -1656,16 +1778,15 @@ async function fetchSubtitleBody(url) {
 }
 
 // YouTube 字幕内容多策略兜底：
-// YouTube 会对部分直连的 timedtext 请求返回 200 空体（风控），
-// 依次尝试：json3（带 Cookie）→ json3（无 Cookie）→ innertube get_transcript
-//（与页面「显示转录」面板同接口，params 直接取自 watch 页）→ timedtext XML。
+// 1. timedtext XML（轨道 baseUrl 原样请求，innertube IOS/ANDROID 轨道可直接成功，defuddle 主路径）
+// 2. timedtext json3（WEB 轨道有时只对 json3 放行）
+// 3. innertube get_transcript（watch 页兜底路径才有的参数，与页面「显示转录」同接口）
 async function fetchYouTubeSubtitleBody(trackUrl) {
   const innertube = state.youtubeInnertube || {};
-  const plainUrl = trackUrl.replace(/([?&])fmt=json3/, (match, sep) => (sep === "?" ? "?" : ""));
 
   const attempts = [
-    { name: "timedtext-json3", run: () => fetchYouTubeJson3(trackUrl, "include") },
-    { name: "timedtext-json3-nocookie", run: () => fetchYouTubeJson3(trackUrl, "omit") }
+    { name: "timedtext-xml", run: () => fetchYouTubeXml(trackUrl) },
+    { name: "timedtext-json3", run: () => fetchYouTubeJson3(YouBiliYouTube.buildTrackUrl(trackUrl)) }
   ];
   if (innertube.transcriptParams && innertube.clientVersion) {
     attempts.push({
@@ -1673,7 +1794,6 @@ async function fetchYouTubeSubtitleBody(trackUrl) {
       run: () => fetchYouTubeInnertube(innertube)
     });
   }
-  attempts.push({ name: "timedtext-xml", run: () => fetchYouTubeXml(plainUrl) });
 
   for (const attempt of attempts) {
     try {
@@ -1692,8 +1812,8 @@ async function fetchYouTubeSubtitleBody(trackUrl) {
   throw new Error("字幕接口均返回空内容（timedtext 与 get_transcript 均未成功），请稍后重试。");
 }
 
-async function fetchYouTubeJson3(url, credentialsMode) {
-  const response = await fetch(url, { credentials: credentialsMode, cache: "no-store" });
+async function fetchYouTubeJson3(url) {
+  const response = await fetch(url, { credentials: "include", cache: "no-store" });
   if (!response.ok) {
     throw new Error(`请求失败：${response.status}`);
   }
@@ -1729,7 +1849,11 @@ async function fetchYouTubeInnertube({ clientVersion, transcriptParams }) {
 }
 
 async function fetchYouTubeXml(url) {
-  const response = await fetch(url, { credentials: "include", cache: "no-store" });
+  const response = await fetch(url, {
+    credentials: "include",
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000)
+  });
   if (!response.ok) {
     throw new Error(`请求失败：${response.status}`);
   }

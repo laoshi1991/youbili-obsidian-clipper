@@ -132,7 +132,9 @@
           id: vssId || `${languageCode}${isAsr ? "-asr" : ""}`,
           lan: languageCode,
           lanDoc: displayName,
-          subtitleUrl: buildTrackUrl(track?.baseUrl),
+          // 保留 baseUrl 原样（不带 fmt 参数）：
+          // innertube IOS/ANDROID 客户端的轨道 URL 直接 GET 返回 srv3 XML（defuddle 同款）。
+          subtitleUrl: String(track?.baseUrl || ""),
           source: "youtube-timedtext",
           kind: isAsr ? "asr" : ""
         };
@@ -266,6 +268,7 @@
   // 解析 timedtext 无 fmt 参数时返回的 XML：
   // 旧版 srv1：<transcript><text start="0.48" dur="2.1">hello</text></transcript>
   // 新版 srv3：<timedtext><body><p t="480" d="2100"><s>hello</s></p></body></timedtext>
+  // 属性顺序无关（t/d 位置可变），与 defuddle parseTranscriptXml 同思路。
   function parseTimedTextXml(text) {
     const xml = String(text || "").trim();
     if (!xml || !xml.startsWith("<")) {
@@ -273,24 +276,50 @@
     }
 
     const body = [];
-    const legacyPattern = /<text\s+start="([\d.]+)"\s+dur="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
+
+    const pPattern = /<p\s([^>]*)>([\s\S]*?)<\/p>/g;
     let match;
-    while ((match = legacyPattern.exec(xml)) !== null) {
-      const content = decodeXmlEntities(match[3].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+    while ((match = pPattern.exec(xml)) !== null) {
+      const attrs = match[1];
+      const tMatch = attrs.match(/(?:^|\s)t="(\d+)"/);
+      if (!tMatch) {
+        continue;
+      }
+      const from = Number(tMatch[1]) / 1000;
+      const dMatch = attrs.match(/(?:^|\s)d="(\d+)"/);
+      const duration = dMatch ? Number(dMatch[1]) / 1000 : 0;
+
+      // 优先取 <s> 子元素文本，没有则剥掉全部标签
+      let raw = "";
+      const sPattern = /<s[^>]*>([^<]*)<\/s>/g;
+      let sMatch;
+      while ((sMatch = sPattern.exec(match[2])) !== null) {
+        raw += sMatch[1];
+      }
+      if (!raw) {
+        raw = match[2].replace(/<[^>]+>/g, "");
+      }
+
+      const content = decodeXmlEntities(raw).replace(/\s+/g, " ").trim();
       if (content) {
-        body.push({ from: Number(match[1]) || 0, to: (Number(match[1]) || 0) + (Number(match[2]) || 0), content });
+        body.push({ from, to: from + duration, content });
       }
     }
     if (body.length > 0) {
       return body;
     }
 
-    const srv3Pattern = /<p\s+[^>]*\bt="(\d+)"[^>]*\bd="(\d+)"[^>]*>([\s\S]*?)<\/p>/g;
-    while ((match = srv3Pattern.exec(xml)) !== null) {
-      const content = decodeXmlEntities(match[3].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+    const textPattern = /<text\s([^>]*)>([\s\S]*?)<\/text>/g;
+    while ((match = textPattern.exec(xml)) !== null) {
+      const startMatch = match[1].match(/(?:^|\s)start="([\d.]+)"/);
+      if (!startMatch) {
+        continue;
+      }
+      const from = Number(startMatch[1]) || 0;
+      const durMatch = match[1].match(/(?:^|\s)dur="([\d.]+)"/);
+      const content = decodeXmlEntities(match[2].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
       if (content) {
-        const from = (Number(match[1]) || 0) / 1000;
-        body.push({ from, to: from + (Number(match[2]) || 0) / 1000, content });
+        body.push({ from, to: from + (durMatch ? Number(durMatch[1]) || 0 : 0), content });
       }
     }
     return body;
@@ -391,6 +420,85 @@
     return unique;
   }
 
+  // —— innertube /next 章节解析（defuddle 同款来源，比从简介猜时间戳可靠） ——
+
+  // 章节起点排序、去重，to 取下一章的 from（最后一章 to 为 0，与简介章节一致）。
+  function finalizeChapters(items) {
+    items.sort((a, b) => a.from - b.from);
+    const chapters = [];
+    for (const item of items) {
+      const last = chapters[chapters.length - 1];
+      if (last && last.from === item.from) {
+        continue;
+      }
+      chapters.push(item);
+    }
+    if (chapters.length < 2) {
+      return [];
+    }
+    for (let i = 0; i < chapters.length; i += 1) {
+      chapters[i].to = i + 1 < chapters.length ? chapters[i + 1].from : 0;
+    }
+    return chapters;
+  }
+
+  // 从 /next 响应解析章节：优先进度条 multiMarkersPlayerBarRenderer，
+  // 其次「显示转录」engagement panels 的 macroMarkersListItemRenderer。
+  function parseInnertubeChapters(data) {
+    if (!data || typeof data !== "object") {
+      return [];
+    }
+
+    const found = [];
+
+    const markersMap =
+      data.playerOverlays?.playerOverlayRenderer?.decoratedPlayerBarRenderer?.decoratedPlayerBarRenderer
+        ?.playerBar?.multiMarkersPlayerBarRenderer?.markersMap;
+    if (Array.isArray(markersMap)) {
+      for (const entry of markersMap) {
+        const chapters = entry?.value?.chapters;
+        if (!Array.isArray(chapters)) {
+          continue;
+        }
+        for (const chapter of chapters) {
+          const renderer = chapter?.chapterRenderer;
+          const title = String(renderer?.title?.simpleText || renderer?.title?.runs?.[0]?.text || "").trim();
+          const startMs = Number(renderer?.timeRangeStartMillis);
+          if (title && Number.isFinite(startMs) && startMs >= 0) {
+            found.push({ title, from: startMs / 1000, to: 0, source: "player-overlays" });
+          }
+        }
+      }
+    }
+    if (found.length > 0) {
+      return finalizeChapters(found);
+    }
+
+    const panels = data.engagementPanels;
+    if (Array.isArray(panels)) {
+      for (const panel of panels) {
+        const contents =
+          panel?.engagementPanelSectionListRenderer?.content?.macroMarkersListRenderer?.contents;
+        if (!Array.isArray(contents)) {
+          continue;
+        }
+        for (const item of contents) {
+          const renderer = item?.macroMarkersListItemRenderer;
+          const title = String(renderer?.title?.simpleText || "").trim();
+          const timeText = String(renderer?.timeDescription?.simpleText || "");
+          if (!title || !timeText) {
+            continue;
+          }
+          const from = parseTimestampToSeconds(timeText);
+          if (from >= 0) {
+            found.push({ title, from, to: 0, source: "engagement-panels" });
+          }
+        }
+      }
+    }
+    return finalizeChapters(found);
+  }
+
   globalThis.YouBiliYouTube = {
     extractYouTubeVideoId,
     parseYouTubePlayerResponse,
@@ -403,6 +511,7 @@
     decodeXmlEntities,
     extractInnertubeClientVersion,
     extractTranscriptParams,
-    parseGetTranscriptResponse
+    parseGetTranscriptResponse,
+    parseInnertubeChapters
   };
 })();

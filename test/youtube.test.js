@@ -102,7 +102,7 @@ test("找不到 marker 时返回 null", () => {
   assert.strictEqual(Y.parseYouTubePlayerResponse(""), null);
 });
 
-test("归一化轨道：名称、asr、fmt=json3 拼接", () => {
+test("归一化轨道：名称、asr、baseUrl 原样保留", () => {
   const meta = Y.normalizePlayerResponse(playerResponse);
   assert.strictEqual(meta.videoId, "dQw4w9WgXcQ");
   assert.strictEqual(meta.title, 'Never Gonna Give You Up "Official"');
@@ -116,13 +116,13 @@ test("归一化轨道：名称、asr、fmt=json3 拼接", () => {
   assert.strictEqual(asr.lan, "en");
   assert.strictEqual(asr.lanDoc, "English (auto-generated)");
   assert.strictEqual(asr.kind, "asr");
-  assert.strictEqual(asr.subtitleUrl, "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&fmt=json3");
+  assert.strictEqual(asr.subtitleUrl, "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en");
 
   const zh = meta.tracks[1];
   assert.strictEqual(zh.id, "zh-Hans");
   assert.strictEqual(zh.lanDoc, "中文（简体）");
   assert.strictEqual(zh.kind, "");
-  assert.strictEqual(zh.subtitleUrl.endsWith("&fmt=json3"), true);
+  assert.strictEqual(zh.subtitleUrl, "https://www.youtube.com/api/timedtext?lang=zh-Hans&v=dQw4w9WgXcQ");
 });
 
 test("无字幕视频 tracks 为空数组", () => {
@@ -199,6 +199,17 @@ test("srv1 旧版 XML 解析（含实体转义）", () => {
 test("srv3 新版 XML 解析（嵌套 <s> 标签）", () => {
   const xml = '<timedtext><body><p t="480" d="2100"><s>hello </s><s>there</s></p></body></timedtext>';
   assert.deepStrictEqual(Y.parseTimedTextXml(xml), [{ from: 0.48, to: 2.58, content: "hello there" }]);
+});
+test("srv3 属性顺序无关（d 在 t 前 / 缺 d / 含 XML 声明）", () => {
+  const xml =
+    '<?xml version="1.0" encoding="utf-8" ?><timedtext><body>' +
+    '<p d="1500" t="0"><s>first</s></p>' +
+    '<p t="1500"><s>second</s></p>' +
+    '</body></timedtext>';
+  assert.deepStrictEqual(Y.parseTimedTextXml(xml), [
+    { from: 0, to: 1.5, content: "first" },
+    { from: 1.5, to: 1.5, content: "second" }
+  ]);
 });
 test("空串 / 非 XML 返回空数组", () => {
   assert.deepStrictEqual(Y.parseTimedTextXml(""), []);
@@ -293,6 +304,101 @@ test("startTimeText 兜底 + 相邻重复去重", () => {
 test("空响应返回空数组", () => {
   assert.deepStrictEqual(Y.parseGetTranscriptResponse({}), []);
   assert.deepStrictEqual(Y.parseGetTranscriptResponse(null), []);
+});
+
+console.log("parseInnertubeChapters");
+test("进度条 markersMap 章节解析", () => {
+  const next = {
+    playerOverlays: {
+      playerOverlayRenderer: {
+        decoratedPlayerBarRenderer: {
+          decoratedPlayerBarRenderer: {
+            playerBar: {
+              multiMarkersPlayerBarRenderer: {
+                markersMap: [
+                  {
+                    key: "DESCRIPTION_CHAPTERS",
+                    value: {
+                      chapters: [
+                        { chapterRenderer: { title: { simpleText: "Intro" }, timeRangeStartMillis: 0 } },
+                        { chapterRenderer: { title: { simpleText: "Main" }, timeRangeStartMillis: 62000 } },
+                        { chapterRenderer: { title: { runs: [{ text: "Outro" }] }, timeRangeStartMillis: 502500 } }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+  assert.deepStrictEqual(Y.parseInnertubeChapters(next), [
+    { title: "Intro", from: 0, to: 62, source: "player-overlays" },
+    { title: "Main", from: 62, to: 502.5, source: "player-overlays" },
+    { title: "Outro", from: 502.5, to: 0, source: "player-overlays" }
+  ]);
+});
+test("engagement panels 兜底（无进度条章节时）", () => {
+  const next = {
+    engagementPanels: [
+      {
+        engagementPanelSectionListRenderer: {
+          content: {
+            macroMarkersListRenderer: {
+              contents: [
+                {
+                  macroMarkersListItemRenderer: {
+                    title: { simpleText: "Part 1" },
+                    timeDescription: { simpleText: "0:00" }
+                  }
+                },
+                {
+                  macroMarkersListItemRenderer: {
+                    title: { simpleText: "Part 2" },
+                    timeDescription: { simpleText: "1:30" }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  };
+  assert.deepStrictEqual(Y.parseInnertubeChapters(next), [
+    { title: "Part 1", from: 0, to: 90, source: "engagement-panels" },
+    { title: "Part 2", from: 90, to: 0, source: "engagement-panels" }
+  ]);
+});
+test("无章节 / 少于 2 条返回空数组", () => {
+  assert.deepStrictEqual(Y.parseInnertubeChapters({}), []);
+  assert.deepStrictEqual(Y.parseInnertubeChapters(null), []);
+  const single = {
+    playerOverlays: {
+      playerOverlayRenderer: {
+        decoratedPlayerBarRenderer: {
+          decoratedPlayerBarRenderer: {
+            playerBar: {
+              multiMarkersPlayerBarRenderer: {
+                markersMap: [
+                  {
+                    value: {
+                      chapters: [
+                        { chapterRenderer: { title: { simpleText: "Only" }, timeRangeStartMillis: 0 } }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+  assert.deepStrictEqual(Y.parseInnertubeChapters(single), []);
 });
 
 console.log(`\n结果: ${passed} 通过, ${failed} 失败`);
