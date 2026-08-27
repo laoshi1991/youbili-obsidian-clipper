@@ -2,6 +2,7 @@
 
 | 时间 | 版本/提交 | 类型 | 变更内容 |
 | --- | --- | --- | --- |
+| 2026-08-27 15:48:28 | v1.07 | chore | 无代码变更：向用户说明 Local REST API + Key 的用途（仅「保存到 Obsidian」按钮需要，抓字幕/复制/下载不依赖；浏览器扩展无法直接写磁盘，Local REST API 是写入仓库的桥，Key 是 localhost 接口的鉴权门禁），并说明可选的 obsidian:// 协议替代方案 |
 | 2026-08-27 15:46:21 | v1.06 | docs | 用户确认 YouTube 字幕抓取成功。最终可用架构：innertube /player IOS 客户端（不带 Cookie）取字幕轨 → baseUrl 原样 GET 取 srv1/srv3 XML → 属性顺序无关解析 + 链式实体解码；/next 取结构化章节；watch 页 HTML + get_transcript 保留为兜底链；popup 自动注入 content script 免手动刷新 |
 | 2026-08-27 15:44:32 | v1.05 | fix | 修复「页面里没有插件脚本，请刷新页面后重试」需要手动刷新的问题：扩展重载后已打开页面里的旧 content script 全部失联，原方案只能提示用户手动 F5。现在 popup 的 sendToContent 在遇到 Receiving end does not exist 时自动用 chrome.scripting.executeScript 按站点注入对应脚本（YouTube→youtube.js+content.js，B站→content.js）并补插 content.css，然后重试一次消息，全程无需手动刷新；manifest 增加 scripting 权限，版本 1.0.5，BOC_VERSION 同步 |
 | 2026-08-27 15:41:28 | v1.04 | fix | 本机代理 curl 端到端验证 innertube IOS 配方可通（200+字幕轨+baseUrl 原样 GET 返回 srv1 XML）后，对齐三处请求/解析细节：innertube /player、/next 改为 credentials omit 不带 Cookie（defuddle 从插件页发请求同样无 Cookie，带登录态可能触发风控分支）；decodeXmlEntities 改为 defuddle 同序链式解码（先 &amp; 再其余实体，修复 YouTube 双重转义 &amp;#39; 残留为字面 &#39; 的问题）；失败诊断直接进 UI——innertube 每个客户端结果与字幕拉取链每步结果拼进错误信息（无需开控制台即可定位），popup 头部显示版本号、BOC_VERSION 常量修正为与 manifest 同步（原停留在 1.0.0）。用真实 YouTube 响应验证 normalizePlayerResponse/parseTimedTextXml，测试增至 38 项全部通过 |
