@@ -249,6 +249,33 @@ async function sendToContent(message) {
     throw new Error("找不到当前标签页");
   }
 
+  try {
+    return await tabsSendMessage(tabId, message);
+  } catch (error) {
+    // content script 不在页面里（扩展刚重载、页面比扩展旧等）时，
+    // 自动用 chrome.scripting 注入当前页对应脚本后重试一次，免去手动刷新。
+    if (String(error.message || "").includes("Receiving end does not exist")) {
+      setStatus("正在注入插件脚本...");
+      const injected = await injectContentScripts(tabId);
+      if (injected) {
+        try {
+          return await tabsSendMessage(tabId, message);
+        } catch (retryError) {
+          return contentSendFailed(retryError);
+        }
+      }
+    }
+    return contentSendFailed(error);
+  }
+}
+
+function contentSendFailed(error) {
+  setStatus("请在 B 站或 YouTube 视频页使用插件。");
+  setMessage(formatContentError(error?.message));
+  return { ok: false, error: error?.message, payload: latestPayload };
+}
+
+function tabsSendMessage(tabId, message) {
   return new Promise((resolve, reject) => {
     chrome.tabs.sendMessage(tabId, message, (resp) => {
       if (chrome.runtime.lastError) {
@@ -257,11 +284,33 @@ async function sendToContent(message) {
       }
       resolve(resp);
     });
-  }).catch((error) => {
-    setStatus("请在 B 站或 YouTube 视频页使用插件。");
-    setMessage(formatContentError(error.message));
-    return { ok: false, error: error.message, payload: latestPayload };
   });
+}
+
+// 按当前页站点注入对应的 content script 文件（与 manifest 声明一致）。
+// 非支持站点返回 false（保持原有提示）。
+async function injectContentScripts(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const url = String(tab.url || "");
+    let files = null;
+    if (/^https:\/\/www\.youtube\.com\//.test(url)) {
+      files = ["youtube.js", "content.js"];
+    } else if (/^https:\/\/www\.bilibili\.com\/video\//.test(url)) {
+      files = ["content.js"];
+    }
+    if (!files) {
+      return false;
+    }
+    await chrome.scripting.executeScript({ target: { tabId }, files });
+    await chrome.scripting
+      .insertCSS({ target: { tabId }, files: ["content.css"] })
+      .catch(() => {});
+    return true;
+  } catch (error) {
+    console.warn("[BOC] inject content scripts failed:", error);
+    return false;
+  }
 }
 
 async function sendToRuntime(message) {

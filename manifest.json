@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "YouBili Obsidian Clipper",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "在 B 站 / YouTube 视频页抓取字幕，预览后一键保存到 Obsidian。",
-  "permissions": ["storage"],
+  "permissions": ["storage", "scripting"],
   "host_permissions": [
     "https://www.bilibili.com/*",
     "https://api.bilibili.com/*",
