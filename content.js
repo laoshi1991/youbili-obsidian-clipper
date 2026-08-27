@@ -1,5 +1,7 @@
 const DEFAULT_SETTINGS = {
   noteFolder: "Clippings/Video",
+  saveMethod: "rest",
+  obsidianVault: "",
   obsidianApiBaseUrl: "http://127.0.0.1:27123",
   obsidianApiKey: "",
   tags: "clippings,video",
@@ -21,7 +23,7 @@ const DEFAULT_SETTINGS = {
   ]
 };
 
-const BOC_VERSION = "1.0.5";
+const BOC_VERSION = "1.0.6";
 const CACHE_KEY_PREFIX = "boc_subtitle_cache_";
 
 const state = {
@@ -155,6 +157,25 @@ function bindRuntimeEvents() {
         .catch((error) =>
           sendResponse({ ok: false, error: getErrorMessage(error), payload: getPopupPayload() })
         );
+      return true;
+    }
+
+    if (message.type === "popup-open-obsidian-protocol") {
+      (async () => {
+        state.settings = await getSettings();
+        const file = saveViaObsidianProtocol({
+          clipboardOk: Boolean(message.clipboardOk),
+          content: String(message.content || "")
+        });
+        setMessage(
+          message.clipboardOk
+            ? `已调起 Obsidian 创建笔记（内容经剪贴板传递）：${file}`
+            : `已调起 Obsidian 创建笔记（内容经 URL 传递，首次使用需允许打开 Obsidian）：${file}`
+        );
+        sendResponse({ ok: true, payload: getPopupPayload() });
+      })().catch((error) =>
+        sendResponse({ ok: false, error: getErrorMessage(error), payload: getPopupPayload() })
+      );
       return true;
     }
 
@@ -1035,6 +1056,19 @@ async function sendToObsidian() {
     return;
   }
 
+  if (state.settings.saveMethod === "protocol") {
+    try {
+      const file = saveViaObsidianProtocol({
+        clipboardOk: await tryCopyToClipboard(state.markdown),
+        content: state.markdown
+      });
+      setMessage(`已调起 Obsidian 创建笔记：${file}`);
+    } catch (error) {
+      setMessage(`调起失败：${getErrorMessage(error)}`);
+    }
+    return;
+  }
+
   const filename = buildNoteFilename(state);
   const folder = normalizeFolder(state.settings.noteFolder || "");
   const filepath = folder ? `${folder}/${filename}` : filename;
@@ -1055,6 +1089,58 @@ async function sendToObsidian() {
       return;
     }
     setMessage(`写入失败：${getErrorMessage(error)}`);
+  }
+}
+
+// obsidian:// 协议保存（免 Local REST API、免 Key，与官方 Obsidian Web Clipper 同款）：
+// 内容优先经剪贴板传递（&clipboard 让 Obsidian 读剪贴板，绕开 URL 长度限制），
+// 剪贴板不可用时退回 content= 全文内嵌 URI。
+function saveViaObsidianProtocol({ clipboardOk, content }) {
+  if (!state.markdown) {
+    throw new Error("没有可发送内容，请先刷新抓取。");
+  }
+
+  const filename = buildNoteFilename(state);
+  const folder = normalizeFolder(state.settings.noteFolder || "");
+  const file = folder ? `${folder}/${filename}` : filename;
+  const uri = buildObsidianProtocolUri({
+    vault: String(state.settings.obsidianVault || "").trim(),
+    file,
+    clipboardOk: Boolean(clipboardOk),
+    content: clipboardOk ? "" : String(content || state.markdown)
+  });
+
+  logInfo("[BOC] open obsidian protocol uri", { file, clipboardOk, uriLength: uri.length });
+  // 自定义协议导航不会卸载当前页，只会把 URI 交给系统交给 Obsidian 处理
+  const anchor = document.createElement("a");
+  anchor.href = uri;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  return file;
+}
+
+// 构造 obsidian://new URI（纯函数，便于测试）。
+function buildObsidianProtocolUri({ vault, file, clipboardOk, content }) {
+  let uri = `obsidian://new?file=${encodeURIComponent(file)}`;
+  if (vault) {
+    uri += `&vault=${encodeURIComponent(vault)}`;
+  }
+  if (clipboardOk) {
+    uri += "&clipboard";
+  } else if (content) {
+    uri += `&content=${encodeURIComponent(content)}`;
+  }
+  return uri;
+}
+
+async function tryCopyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
   }
 }
 

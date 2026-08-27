@@ -176,5 +176,41 @@ test("B站 ai- 轨道仍识别为 AI 字幕", () => {
   assert.strictEqual(isAiSubtitle({ lan: "zh-CN" }), false);
 });
 
+console.log("buildObsidianProtocolUri");
+test("剪贴板模式：file 编码 + clipboard 参数，无 vault 则省略", () => {
+  const uri = buildObsidianProtocolUri({
+    vault: "",
+    file: "Clippings/Video/2026-08-27 标题.md",
+    clipboardOk: true,
+    content: ""
+  });
+  assert.strictEqual(
+    uri,
+    "obsidian://new?file=Clippings%2FVideo%2F2026-08-27%20%E6%A0%87%E9%A2%98.md&clipboard"
+  );
+});
+test("带 vault + URL 兜底模式：vault/content 均编码", () => {
+  const uri = buildObsidianProtocolUri({
+    vault: "我的仓库",
+    file: "note.md",
+    clipboardOk: false,
+    content: "# a & b\n中文"
+  });
+  assert.strictEqual(
+    uri,
+    "obsidian://new?file=note.md&vault=%E6%88%91%E7%9A%84%E4%BB%93%E5%BA%93&content=%23%20a%20%26%20b%0A%E4%B8%AD%E6%96%87"
+  );
+});
+test("剪贴板可用时不内嵌 content（避免 URL 超长）", () => {
+  const uri = buildObsidianProtocolUri({
+    vault: "v",
+    file: "n.md",
+    clipboardOk: true,
+    content: "很长的内容".repeat(1000)
+  });
+  assert.ok(!uri.includes("content="));
+  assert.ok(uri.endsWith("&vault=v&clipboard"));
+});
+
 console.log(`\n结果: ${passed} 通过, ${failed} 失败`);
 process.exit(failed > 0 ? 1 : 0);

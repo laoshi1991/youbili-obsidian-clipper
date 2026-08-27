@@ -18,7 +18,8 @@ const el = {
 
 let latestPayload = null;
 const DEFAULT_SETTINGS = {
-  downloadFormat: "srt"
+  downloadFormat: "srt",
+  saveMethod: "rest"
 };
 
 init().catch((error) => {
@@ -77,6 +78,11 @@ function bindEvents() {
 
   el.sendBtn.addEventListener("click", async () => {
     setStatus("正在发送到 Obsidian...");
+    const settings = await getSettingsFromRuntime();
+    if (settings.saveMethod === "protocol") {
+      await sendViaProtocol();
+      return;
+    }
     const resp = await sendToContent({ type: "popup-send-obsidian" });
     if (!resp?.ok) {
       setMessage(`发送失败：${resp?.error || "未知错误"}`);
@@ -131,6 +137,34 @@ async function refreshFromTab() {
   if (!resp?.ok) {
     const errorText = formatContentError(resp?.error) || "请在 B 站或 YouTube 视频页使用。";
     setStatus(`抓取失败：${errorText}`);
+  }
+  render(resp?.payload || latestPayload);
+}
+
+// obsidian:// 协议保存：剪贴板写入放在 popup（有焦点 + 用户手势，权限最稳），
+// URI 打开放在页面上下文（content script），与官方 Obsidian Web Clipper 同思路。
+async function sendViaProtocol() {
+  const payload = await ensurePayload();
+  if (!payload?.markdown) {
+    setMessage("没有可保存内容，请先刷新。");
+    return;
+  }
+
+  let clipboardOk = false;
+  try {
+    await navigator.clipboard.writeText(payload.markdown);
+    clipboardOk = true;
+  } catch {
+    clipboardOk = false;
+  }
+
+  const resp = await sendToContent({
+    type: "popup-open-obsidian-protocol",
+    clipboardOk,
+    content: clipboardOk ? "" : payload.markdown
+  });
+  if (!resp?.ok) {
+    setMessage(`发送失败：${resp?.error || "未知错误"}`);
   }
   render(resp?.payload || latestPayload);
 }

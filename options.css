@@ -232,3 +232,8 @@ ol {
   padding-left: 18px;
   color: #374151;
 }
+
+/* 保存方式切换：JS 用 hidden 属性显隐 REST/协议字段（element 选择器的 display 会压过 UA 默认 hidden，需强制） */
+[hidden] {
+  display: none !important;
+}

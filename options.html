@@ -40,17 +40,31 @@
           </li>
           <li>复制 API Key，回到本页填写“Local REST API 地址”和“Local REST API Key”。</li>
         </ol>
+        <p class="hint">不想装 Local REST API？把下方「保存方式」切换为 <strong>obsidian:// 协议</strong> 即可（免插件免 Key）。</p>
       </section>
 
       <label for="noteFolder">笔记目录（用于自动写入）</label>
       <input id="noteFolder" type="text" placeholder="例如：Clippings/Video" />
 
-      <label for="obsidianApiBaseUrl">Local REST API 地址</label>
-      <input id="obsidianApiBaseUrl" type="text" placeholder="例如：http://127.0.0.1:27123" />
+      <label for="saveMethod">保存方式</label>
+      <select id="saveMethod">
+        <option value="rest">Local REST API（需装 Obsidian 插件 + API Key）</option>
+        <option value="protocol">obsidian:// 协议（免插件免 Key）</option>
+      </select>
+      <p class="hint inline-hint">
+        协议模式无需任何配置：保存时内容经剪贴板调起 Obsidian 创建笔记，首次会弹出「打开
+        Obsidian？」确认框，勾选「始终允许」后即可无感使用。
+      </p>
 
-      <label for="obsidianApiKey">Local REST API Key</label>
-      <input id="obsidianApiKey" type="password" placeholder="填入 Obsidian Local REST API 的 Key" />
-      <p class="hint inline-hint">填写完成后，建议先点击下方“测试连接”，确认显示“连接成功”再保存设置。</p>
+      <label for="obsidianApiBaseUrl" class="rest-only">Local REST API 地址</label>
+      <input id="obsidianApiBaseUrl" type="text" class="rest-only" placeholder="例如：http://127.0.0.1:27123" />
+
+      <label for="obsidianApiKey" class="rest-only">Local REST API Key</label>
+      <input id="obsidianApiKey" type="password" class="rest-only" placeholder="填入 Obsidian Local REST API 的 Key" />
+      <p class="hint inline-hint rest-only">填写完成后，建议先点击下方“测试连接”，确认显示“连接成功”再保存设置。</p>
+
+      <label for="obsidianVault" class="protocol-only">Obsidian 仓库名（协议模式）</label>
+      <input id="obsidianVault" type="text" class="protocol-only" placeholder="留空则由 Obsidian 使用当前打开的仓库" />
 
       <label for="tags">默认标签（逗号分隔）</label>
       <input id="tags" type="text" placeholder="例如：clippings,video,subtitle" />

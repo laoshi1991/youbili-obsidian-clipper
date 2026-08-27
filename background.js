@@ -1,5 +1,7 @@
 const DEFAULT_SYNC_SETTINGS = {
   noteFolder: "Clippings/Video",
+  saveMethod: "rest",
+  obsidianVault: "",
   obsidianApiBaseUrl: "http://127.0.0.1:27123",
   tags: "clippings,video",
   downloadFormat: "srt",
