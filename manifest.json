@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouBili Obsidian Clipper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "在 B 站 / YouTube 视频页抓取字幕，预览后一键保存到 Obsidian。",
   "permissions": ["storage"],
   "host_permissions": [
@@ -32,7 +32,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://www.youtube.com/watch*", "https://www.youtube.com/shorts/*"],
+      "matches": ["https://www.youtube.com/*"],
       "js": ["youtube.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"

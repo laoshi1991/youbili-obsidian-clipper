@@ -97,6 +97,9 @@ test("站点识别", () => {
   assert.strictEqual(detectSite("https://www.youtube.com/watch?v=x"), "youtube");
   assert.strictEqual(detectSite("https://www.youtube.com/shorts/abc"), "youtube");
   assert.strictEqual(detectSite("https://www.bilibili.com/video/BV1xx"), "bilibili");
+  assert.strictEqual(detectSite("https://www.youtube.com/"), "");
+  assert.strictEqual(detectSite("https://www.youtube.com/results?search_query=x"), "");
+  assert.strictEqual(detectSite("https://www.baidu.com/"), "");
 });
 
 console.log("buildMarkdown（YouTube）");

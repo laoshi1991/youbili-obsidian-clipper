@@ -294,7 +294,10 @@ async function refreshClip() {
   if (state.site === "youtube") {
     return refreshYouTubeClip(runId);
   }
-  return refreshBilibiliClip(runId);
+  if (state.site === "bilibili") {
+    return refreshBilibiliClip(runId);
+  }
+  setStatus("当前页面不是 B 站或 YouTube 视频页，无法抓取字幕。");
 }
 
 function detectSite(url) {
@@ -313,7 +316,7 @@ function detectSite(url) {
   } catch {
     // ignore
   }
-  return "bilibili";
+  return "";
 }
 
 async function refreshBilibiliClip(runId) {

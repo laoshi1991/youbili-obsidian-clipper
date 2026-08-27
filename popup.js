@@ -125,7 +125,7 @@ async function refreshFromTab() {
   setStatus("正在抓取...");
   const resp = await sendToContent({ type: "popup-refresh" });
   if (!resp?.ok) {
-    const errorText = resp?.error || "请在 B 站或 YouTube 视频页使用。";
+    const errorText = formatContentError(resp?.error) || "请在 B 站或 YouTube 视频页使用。";
     setStatus(`抓取失败：${errorText}`);
   }
   render(resp?.payload || latestPayload);
@@ -204,6 +204,15 @@ function setMessage(text) {
   el.message.textContent = String(text || "");
 }
 
+// content script 未注入（扩展刚装/刚更新，或页面早于扩展加载）时给出可操作提示
+function formatContentError(message) {
+  const text = String(message || "");
+  if (text.includes("Receiving end does not exist")) {
+    return "页面里没有插件脚本，请刷新页面（F5 / Cmd+R）后重试。";
+  }
+  return text;
+}
+
 function sanitizeFileName(value) {
   return String(value || "subtitle")
     .replace(/[\\/:*?"<>|]/g, "_")
@@ -246,7 +255,7 @@ async function sendToContent(message) {
     });
   }).catch((error) => {
     setStatus("请在 B 站或 YouTube 视频页使用插件。");
-    setMessage(error.message);
+    setMessage(formatContentError(error.message));
     return { ok: false, error: error.message, payload: latestPayload };
   });
 }
